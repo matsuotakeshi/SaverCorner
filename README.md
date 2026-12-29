@@ -29,7 +29,7 @@ Foundation application preparation is in progress; see
 
 - Configurable hot corners to inhibit or start the configured screen saver.
 - Configurable global hotkey and tray menu.
-- Optional per-user Windows logon startup registration from the tray menu.
+- Optional per-user Windows logon startup registration from the tray menu (v0.1.6 and later).
 - Multi-monitor support.
 - Prevents duplicate automatic launches during directly managed screen saver sessions; restores automatic activation afterward.
 - Foreground-permission handoff for directly managed screen savers, with optional `--diagnostic` launch logging.
