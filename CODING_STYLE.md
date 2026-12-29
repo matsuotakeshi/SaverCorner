@@ -53,7 +53,7 @@ responsibility-based refactoring, deeper static analysis and documentation
 generation remain follow-up tasks rather than being mixed with formatting.
 
 Current size exceptions: `saver_corner.c` exceeds 1,000 lines;
-`poll_corners`, `window_proc` and `wWinMain` exceed the 80-line guideline.
-The timer/suppression lifecycle, Windows message handling, and controller startup
-are separate refactoring candidates. Do not compress statements to meet a size
-target; review and test responsibility-based extraction separately.
+`window_proc` and `wWinMain` exceed the 80-line guideline. The Windows message
+handling and controller startup are separate refactoring candidates. Do not
+compress statements to meet a size target; review and test responsibility-based
+extraction separately.

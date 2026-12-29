@@ -21,7 +21,7 @@
 #include "resource.h"
 
 #define APP_NAME L"SaverCorner"
-#define APP_VERSION L"0.1.2"
+#define APP_VERSION L"0.1.3"
 #define WINDOW_CLASS L"SaverCorner.Controller.01"
 #define WM_TRAY (WM_APP + 1)
 #define TIMER_POLL 1
@@ -646,9 +646,58 @@ static void start_saver(void) {
     tray_update(NIM_MODIFY);
 }
 
+static void apply_corner_suppression(BOOL suppress) {
+    BOOL desired = !app.locked && !app.suspended &&
+                   (app.manual_suppression || (suppress && !app.block_suppress));
+    if (desired) {
+        if (!app.owns_suppression && !app.policy_blocked && !app.suppress_error) {
+            suppress_saver();
+        }
+    } else {
+        restore_saver();
+        app.policy_blocked = FALSE;
+        app.suppress_error = FALSE;
+    }
+}
+
+/**
+ * @brief Process one idle corner sample and hand off to a newly started saver.
+ * @param[in] suppress Whether the pointer is in the suppression corner.
+ * @param[in] start Whether the pointer is in the start corner.
+ * @param[in] now_ms Current monotonic tick count in milliseconds.
+ * @param[in] request_start Non-NULL callback that attempts to start the saver.
+ * @param[in] update_suppression Non-NULL callback for ordinary corner suppression.
+ * @return TRUE if ordinary corner processing completed; FALSE if a saver session owns this tick.
+ * @note A successful start takes ownership immediately, before the ordinary corner logic
+ *       can restore automatic activation. A failed start leaves ordinary processing enabled.
+ */
+static BOOL poll_idle_corners(BOOL suppress, BOOL start, ULONGLONG now_ms,
+                              void (*request_start)(void), void (*update_suppression)(BOOL)) {
+    if (!suppress) {
+        app.block_suppress = FALSE;
+    }
+    if (!start) {
+        app.start_tracking = FALSE;
+        app.start_latched = FALSE;
+    } else if (!app.start_tracking) {
+        app.start_tracking = TRUE;
+        app.start_since = now_ms;
+    } else if (!app.start_latched && now_ms - app.start_since >= app.config.dwell_ms) {
+        app.start_latched = TRUE;
+        request_start();
+    }
+
+    /* The same tick that launches a saver must not release its suppression. */
+    if (app.saver_job || app.system_start_pending) {
+        return FALSE;
+    }
+    update_suppression(suppress);
+    return TRUE;
+}
+
 /**
  * @brief Advance process supervision, corner detection, and temporary suppression.
- * @note Called only on the GUI thread; preserves the existing timer and state order.
+ * @note Called only on the GUI thread. A start handoff ends the current polling tick.
  */
 static void poll_corners(void) {
     if (app.saver_job) {
@@ -707,30 +756,9 @@ static void poll_corners(void) {
             start = point_in_corner(point, monitor_info.rcMonitor, app.config.start_corner);
         }
     }
-    if (!suppress) {
-        app.block_suppress = FALSE;
-    }
-    if (!start) {
-        app.start_tracking = FALSE;
-        app.start_latched = FALSE;
-    } else if (!app.start_tracking) {
-        app.start_tracking = TRUE;
-        app.start_since = GetTickCount64();
-    } else if (!app.start_latched && GetTickCount64() - app.start_since >= app.config.dwell_ms) {
-        app.start_latched = TRUE;
-        start_saver();
-    }
-
-    BOOL desired = !app.locked && !app.suspended &&
-                   (app.manual_suppression || (suppress && !app.block_suppress));
-    if (desired) {
-        if (!app.owns_suppression && !app.policy_blocked && !app.suppress_error) {
-            suppress_saver();
-        }
-    } else {
-        restore_saver();
-        app.policy_blocked = FALSE;
-        app.suppress_error = FALSE;
+    if (!poll_idle_corners(suppress, start, GetTickCount64(), start_saver,
+                           apply_corner_suppression)) {
+        return;
     }
     if (old_owned != app.owns_suppression || old_policy != app.policy_blocked ||
         old_error != app.suppress_error) {
@@ -968,6 +996,73 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
     }
 }
 
+enum test_start_mode { TEST_START_MANAGED, TEST_START_SYSTEM, TEST_START_FAILURE };
+
+struct corner_test_state {
+    enum test_start_mode mode;
+    unsigned start_requests;
+    unsigned suppression_updates;
+};
+
+static struct corner_test_state corner_test;
+
+static void test_request_corner_start(void) {
+    corner_test.start_requests++;
+    if (corner_test.mode == TEST_START_MANAGED) {
+        /* Non-NULL sentinel only; the test never passes it to a Windows API. */
+        app.saver_job = (HANDLE)(uintptr_t)1;
+        app.owns_suppression = TRUE;
+    } else if (corner_test.mode == TEST_START_SYSTEM) {
+        app.system_start_pending = TRUE;
+    }
+}
+
+static void test_update_corner_suppression(BOOL suppress) {
+    (void)suppress;
+    corner_test.suppression_updates++;
+}
+
+/**
+ * @brief Exercise the start-corner dwell and same-tick handoff without OS changes.
+ * @param[in] mode Simulated result of the start request.
+ * @return TRUE if the request and ordinary suppression callback counts are correct.
+ */
+static BOOL test_corner_start_handoff(enum test_start_mode mode) {
+    const struct app saved_app = app;
+    app = (struct app){0};
+    app.config.dwell_ms = 1000;
+    corner_test = (struct corner_test_state){mode, 0, 0};
+
+    /* Enter the corner, then sample one millisecond before and at the dwell boundary. */
+    BOOL initial = poll_idle_corners(FALSE, TRUE, 100, test_request_corner_start,
+                                     test_update_corner_suppression);
+    BOOL before = poll_idle_corners(FALSE, TRUE, 1099, test_request_corner_start,
+                                    test_update_corner_suppression);
+    BOOL result = initial && before && corner_test.start_requests == 0 &&
+                  corner_test.suppression_updates == 2;
+    BOOL at_boundary = poll_idle_corners(FALSE, TRUE, 1100, test_request_corner_start,
+                                         test_update_corner_suppression);
+    result = result && app.start_latched && corner_test.start_requests == 1;
+
+    if (mode == TEST_START_FAILURE) {
+        result = result && at_boundary && corner_test.suppression_updates == 3;
+        BOOL next = poll_idle_corners(FALSE, TRUE, 1200, test_request_corner_start,
+                                      test_update_corner_suppression);
+        result = result && next && corner_test.start_requests == 1 &&
+                 corner_test.suppression_updates == 4;
+    } else {
+        result = result && !at_boundary && corner_test.suppression_updates == 2;
+        if (mode == TEST_START_MANAGED) {
+            result = result && app.saver_job != NULL && app.owns_suppression;
+        } else {
+            result = result && app.system_start_pending;
+        }
+    }
+
+    app = saved_app;
+    return result;
+}
+
 static int self_test(void) {
     RECT bounds = {-1920, -200, 0, 880};
     if (!point_in_corner((POINT){-1920, -200}, bounds, CORNER_TL)) {
@@ -995,6 +1090,15 @@ static int self_test(void) {
     normalize_settings(&config);
     if (config.start_corner != CORNER_NONE || config.dwell_ms != 1000 || config.hotkey != 2) {
         return 8;
+    }
+    if (!test_corner_start_handoff(TEST_START_MANAGED)) {
+        return 17;
+    }
+    if (!test_corner_start_handoff(TEST_START_SYSTEM)) {
+        return 18;
+    }
+    if (!test_corner_start_handoff(TEST_START_FAILURE)) {
+        return 19;
     }
     WCHAR path[MAX_PATH];
     if (!normalize_saver_path(L"\"C:\\Program Files\\my saver.scr\"", path, MAX_PATH) ||

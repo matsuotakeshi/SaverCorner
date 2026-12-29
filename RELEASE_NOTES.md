@@ -1,11 +1,12 @@
-# SaverCorner v0.1.2
+# SaverCorner v0.1.3
 
-Initial public release for Windows 11 x64.
+Fixes the start-corner handoff: when the dwell timer starts a managed screen
+saver, the same timer tick no longer restores Windows automatic activation.
+The suppression stays owned by the managed saver session until it ends.
+System-managed starts also skip ordinary corner suppression in the launch tick.
 
-- Configurable screen saver hot corners, global hotkey, and tray menu.
-- Multi-monitor support and manual inhibition.
-- Duplicate-launch prevention during directly managed saver sessions and automatic restoration when they end.
-- Recovery watchdog and security-aware handling of Windows-managed screen savers.
-- Dedicated multi-resolution application and tray icons; orange pause icon while inhibition is active.
+- Regression tests cover successful managed starts, system-managed starts,
+  failed start requests, and the dwell boundary.
+- Applies the Liner Notes BBS coding conventions and adds format/build CI.
 
-初回公開版です。Windows x64 ZIP を展開し `SaverCorner.exe` を起動してください。通常のスクリーンセーバー設定・パスワード保護時の動作や制約は、同梱の日本語説明書を参照してください。実行ファイルは未署名です。
+起動コーナーによる強制起動の直後、同じタイマー処理内で Windows の自動起動抑制が一時的に解除される経路を修正しました。実行ファイルは未署名です。
