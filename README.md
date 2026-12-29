@@ -16,6 +16,7 @@ Download the Windows x64 ZIP from [Releases](https://github.com/matsuotakeshi/Sa
 - Configurable global hotkey and tray menu.
 - Multi-monitor support.
 - Prevents duplicate automatic launches during directly managed screen saver sessions; restores automatic activation afterward.
+- Foreground-permission handoff for directly managed screen savers, with optional `--diagnostic` launch logging.
 - Security-aware behavior for password-protected or policy-managed screen savers.
 - Recovery watchdog for temporary settings; two distinct tray icon states.
 

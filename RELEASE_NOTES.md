@@ -1,12 +1,16 @@
-# SaverCorner v0.1.3
+# SaverCorner v0.1.4
 
-Fixes the start-corner handoff: when the dwell timer starts a managed screen
-saver, the same timer tick no longer restores Windows automatic activation.
-The suppression stays owned by the managed saver session until it ends.
-System-managed starts also skip ordinary corner suppression in the launch tick.
+Improves keyboard focus when directly launching a managed screen saver,
+including interactive controls in RetroNativeSaver.
 
-- Regression tests cover successful managed starts, system-managed starts,
-  failed start requests, and the dwell boundary.
-- Applies the Liner Notes BBS coding conventions and adds format/build CI.
+- Requests foreground permission for the child before resuming it.
+  Respects Windows' refusal and does not override foreground-lock settings.
+- Adds optional `--diagnostic` launch logging at
+  `%LOCALAPPDATA%\SaverCorner\start-diagnostic.log`.
+- Retains Windows-managed activation for secure or policy-controlled screen
+  savers and existing duplicate-launch prevention.
+- Expands launch-route self-tests and uploads a Windows test executable in CI.
 
-起動コーナーによる強制起動の直後、同じタイマー処理内で Windows の自動起動抑制が一時的に解除される経路を修正しました。実行ファイルは未署名です。
+SaverCorner 経由で起動した RetroNativeSaver のキー操作が効かない問題に対応しました。
+起動経路とフォアグラウンド権限の診断ログを追加しました。
+実行ファイルは未署名です。
