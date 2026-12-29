@@ -13,6 +13,9 @@ or check for updates over the network.
   screen saver activation state and processes it launches.
 - User preferences are stored in
   `%LOCALAPPDATA%\SaverCorner\settings.ini`.
+- Optional Windows logon startup registration stores the executable's absolute
+  path in the current user's Run registry key. Registration is only changed
+  through the user's explicit tray-menu action.
 - Optional diagnostic mode (`--diagnostic`) appends local timestamps, launch
   decisions, flags and Windows error codes to
   `%LOCALAPPDATA%\SaverCorner\start-diagnostic.log`. It does not log the saver
@@ -41,6 +44,8 @@ SaverCorner自体はローカルで動作し、ネットワーク上の他のシ
 - Windowsの関連設定を参照し、スクリーンセーバーの一時的な起動状態と自ら起動した
   プロセスを管理します。
 - 設定は `%LOCALAPPDATA%\SaverCorner\settings.ini` に保存します。
+- Windowsログオン時の自動起動は、利用者がトレイメニューで明示的に操作した場合のみ、
+  現在のユーザーの Run レジストリキーに実行ファイルの絶対パスを登録・解除します。
 - オプションの起動診断（`--diagnostic`）では、`%LOCALAPPDATA%\SaverCorner\start-diagnostic.log`
   にローカル時刻、起動経路、判定値、Windowsエラーコードを追記します。
   スクリーンセーバーのパス、ウィンドウタイトル、キー入力は記録しません。
