@@ -1,4 +1,7 @@
-param([string]$Toolchain = 'C:\msys64\ucrt64\bin')
+param(
+    [string]$Toolchain = 'C:\msys64\ucrt64\bin',
+    [switch]$SkipRegistryTest
+)
 $ErrorActionPreference = 'Stop'
 $env:Path = "$Toolchain;$env:Path"
 Push-Location -LiteralPath $PSScriptRoot
@@ -21,6 +24,15 @@ try {
         -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
     if ($test.ExitCode -ne 0) {
         throw "Self-test failed: $($test.ExitCode)"
+    }
+    if ($SkipRegistryTest) {
+        Write-Warning 'Autostart registry test skipped explicitly.'
+    } else {
+        $test = Start-Process -FilePath (Join-Path $PSScriptRoot 'SaverCorner.exe') `
+            -ArgumentList '--self-test-autostart-registry' -WindowStyle Hidden -Wait -PassThru
+        if ($test.ExitCode -ne 0) {
+            throw "Autostart registry self-test failed: $($test.ExitCode)"
+        }
     }
     Write-Host 'Build and self-test passed.'
 } finally {
