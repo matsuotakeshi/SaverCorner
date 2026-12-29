@@ -19,8 +19,9 @@ The official terms and any onboarding instructions take precedence.
   duplicate-start prevention. Password-protected or policy-managed screen
   savers remain under Windows control. The development changes for the next
   release refuse suppression when protection cannot be verified or is enabled,
-  recheck active suppression, and disclose temporary system-setting changes
-  before first use.
+  recheck active suppression, and explain temporary system-setting changes in
+  the download-page README, manual and user-opened About dialog. There is no
+  first-run confirmation; suppression status is shown by the tray icon.
 - Privacy: local settings and optional local diagnostics only. No telemetry
   or network transfers by SaverCorner.
 
@@ -38,7 +39,8 @@ The official terms and any onboarding instructions take precedence.
 - [ ] Supply truthful evidence of project reputation and real-world usage.
   No minimum is asserted; the Foundation decides eligibility.
 - [ ] Confirm with the Foundation that the ordinary non-secure screen saver
-  inhibition behavior is acceptable under its security policy.
+  inhibition behavior and the documented, non-blocking warning approach are
+  acceptable under its security policy.
 - [ ] Submit the official application: https://signpath.org/apply.html
 
 ## If accepted

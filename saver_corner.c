@@ -208,28 +208,6 @@ static void save_value(const WCHAR *key, unsigned value) {
     WritePrivateProfileStringW(L"settings", key, buffer, app.settings_path);
 }
 
-/**
- * @brief Obtain one-time consent before enabling any temporary system-setting changes.
- * @return TRUE if the user previously acknowledged the notice or accepts it now.
- */
-static BOOL confirm_settings_notice(void) {
-    if (app.settings_path[0] &&
-        GetPrivateProfileIntW(L"settings", L"security_notice_v1", 0, app.settings_path) == 1) {
-        return TRUE;
-    }
-    if (MessageBoxW(NULL,
-                    L"SaverCorner は非保護のスクリーンセーバーの自動起動を一時的に抑制します。\n"
-                    L"パスワード保護・管理者ポリシーがある場合は抑制しません。\n"
-                    L"抑制終了時に設定の復元を試みます。\n"
-                    L"離席時は Windows+L でロックしてください。\n\n"
-                    L"続行しますか？",
-                    APP_NAME, MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) {
-        return FALSE;
-    }
-    save_value(L"security_notice_v1", 1);
-    return TRUE;
-}
-
 static void save_settings(void) {
     save_value(L"suppress_corner", (unsigned)app.config.suppress_corner);
     save_value(L"start_corner", (unsigned)app.config.start_corner);
@@ -984,7 +962,10 @@ static void handle_command(UINT command) {
         MessageBoxW(app.hwnd,
                     APP_NAME L" " APP_VERSION L"\nWindows 11 x64 / C + Win32 API\n\n"
                              L"ホットコーナーとホットキーによるスクリーンセーバー制御。\n"
-                             L"抑制は一時的で、電源・スリープ設定は変更しません。\n"
+                             L"非保護のスクリーンセーバーの自動起動を一時的に抑制します。\n"
+                             L"保護設定・管理者ポリシーがある場合は抑制しません。\n"
+                             L"離席時は Windows+L でロックしてください。\n"
+                             L"電源・スリープ設定は変更しません。\n"
                              L"旧製品とは独立した新規実装です。",
                     APP_NAME, MB_OK | MB_ICONINFORMATION);
         return;
@@ -1283,10 +1264,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
         return 0;
     }
     load_settings();
-    if (!confirm_settings_notice()) {
-        CloseHandle(mutex);
-        return 0;
-    }
     app.taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     WNDCLASSW window_class = {0};
     window_class.lpfnWndProc = window_proc;

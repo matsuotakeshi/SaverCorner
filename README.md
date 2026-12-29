@@ -4,6 +4,10 @@ An independent Windows 11 x64 screen saver controller inspired by classic hot-co
 
 Windows 11 64bit 用のスクリーンセーバー制御ユーティリティです。C11 と Win32 API による独立実装です。
 
+> **Before use / ご利用上の注意:** The development version temporarily disables automatic activation of non-secure screen savers. Password-protected, policy-managed or unverifiable configurations are not suppressed. The orange tray icon indicates suppression. Exit normally to allow restoration; use Windows+L when leaving your computer.
+>
+> 開発版は非保護のスクリーンセーバーの自動起動を一時的に抑制します。パスワード保護・管理者ポリシーがある場合や保護状態を確認できない場合は抑制しません。オレンジ色のアイコンは抑制中を示します。離席時は Windows+L でロックしてください。
+
 ## Download / ダウンロード
 
 Download the Windows x64 ZIP from [Releases](https://github.com/matsuotakeshi/SaverCorner/releases), extract it, and run `SaverCorner.exe`.
@@ -43,9 +47,8 @@ Default: top-left corner inhibits, one second in the top-right corner starts, an
 4. Optionally remove `%LOCALAPPDATA%\SaverCorner` to delete local preferences
    and diagnostic logs. Do not delete other applications' data.
 
-The development version displays a one-time acknowledgement of temporary
-setting changes before enabling its controller. See the [Japanese manual](README.ja.md)
-for full details. Previously released ZIPs retain their original behavior.
+See the [Japanese manual](README.ja.md) for full details.
+Previously released ZIPs retain their original behavior.
 
 ## Build
 

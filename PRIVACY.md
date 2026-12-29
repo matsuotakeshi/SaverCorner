@@ -11,7 +11,7 @@ or check for updates over the network.
   text or keep a history of keyboard or pointer input.
 - It reads relevant local Windows settings and manages only the temporary
   screen saver activation state and processes it launches.
-- User preferences and acknowledgement of the settings notice are stored in
+- User preferences are stored in
   `%LOCALAPPDATA%\SaverCorner\settings.ini`.
 - Optional diagnostic mode (`--diagnostic`) appends local timestamps, launch
   decisions, flags and Windows error codes to
@@ -40,7 +40,7 @@ SaverCorner自体はローカルで動作し、ネットワーク上の他のシ
   グローバルホットキーを登録します。キー入力の内容や操作履歴は記録しません。
 - Windowsの関連設定を参照し、スクリーンセーバーの一時的な起動状態と自ら起動した
   プロセスを管理します。
-- 設定と注意事項の確認状態は `%LOCALAPPDATA%\SaverCorner\settings.ini` に保存します。
+- 設定は `%LOCALAPPDATA%\SaverCorner\settings.ini` に保存します。
 - オプションの起動診断（`--diagnostic`）では、`%LOCALAPPDATA%\SaverCorner\start-diagnostic.log`
   にローカル時刻、起動経路、判定値、Windowsエラーコードを追記します。
   スクリーンセーバーのパス、ウィンドウタイトル、キー入力は記録しません。
