@@ -4,9 +4,9 @@ An independent Windows 11 x64 screen saver controller inspired by classic hot-co
 
 Windows 11 64bit 用のスクリーンセーバー制御ユーティリティです。C11 と Win32 API による独立実装です。
 
-> **Before use / ご利用上の注意:** The development version temporarily disables automatic activation of non-secure screen savers. Password-protected, policy-managed or unverifiable configurations are not suppressed. The orange tray icon indicates suppression. Exit normally to allow restoration; use Windows+L when leaving your computer.
+> **Before use / ご利用上の注意:** Version 0.1.5 and later temporarily disable automatic activation of non-secure screen savers. Password-protected, policy-managed or unverifiable configurations are not suppressed. The orange tray icon indicates suppression. Exit normally to allow restoration; use Windows+L when leaving your computer.
 >
-> 開発版は非保護のスクリーンセーバーの自動起動を一時的に抑制します。パスワード保護・管理者ポリシーがある場合や保護状態を確認できない場合は抑制しません。オレンジ色のアイコンは抑制中を示します。離席時は Windows+L でロックしてください。
+> v0.1.5以降は非保護のスクリーンセーバーの自動起動を一時的に抑制します。パスワード保護・管理者ポリシーがある場合や保護状態を確認できない場合は抑制しません。オレンジ色のアイコンは抑制中を示します。離席時は Windows+L でロックしてください。
 
 ## Download / ダウンロード
 
@@ -32,7 +32,7 @@ Foundation application preparation is in progress; see
 - Multi-monitor support.
 - Prevents duplicate automatic launches during directly managed screen saver sessions; restores automatic activation afterward.
 - Foreground-permission handoff for directly managed screen savers, with optional `--diagnostic` launch logging.
-- The development version refuses suppression of password-protected or policy-managed screen
+- Version 0.1.5 and later refuse suppression of password-protected or policy-managed screen
   savers, or when protection cannot be verified. Existing secure saver starts remain Windows-managed.
 - Recovery watchdog for temporary settings; two distinct tray icon states.
 

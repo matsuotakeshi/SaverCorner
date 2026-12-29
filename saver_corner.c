@@ -22,7 +22,7 @@
 #include "resource.h"
 
 #define APP_NAME L"SaverCorner"
-#define APP_VERSION L"0.1.4"
+#define APP_VERSION L"0.1.5"
 #define WINDOW_CLASS L"SaverCorner.Controller.01"
 #define WM_TRAY (WM_APP + 1)
 #define TIMER_POLL 1
