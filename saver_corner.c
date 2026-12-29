@@ -255,8 +255,8 @@ static LSTATUS change_autostart(const WCHAR *key_path, const WCHAR *command) {
     HKEY key;
     LSTATUS result;
     if (command) {
-        result = RegCreateKeyExW(HKEY_CURRENT_USER, key_path, 0, NULL,
-                                 REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL, &key, NULL);
+        result = RegCreateKeyExW(HKEY_CURRENT_USER, key_path, 0, NULL, REG_OPTION_NON_VOLATILE,
+                                 KEY_SET_VALUE, NULL, &key, NULL);
     } else {
         result = RegOpenKeyExW(HKEY_CURRENT_USER, key_path, 0, KEY_SET_VALUE, &key);
         if (result == ERROR_FILE_NOT_FOUND) {
@@ -990,12 +990,12 @@ static void show_menu(void) {
     BOOL registered;
     LSTATUS autostart_status = query_autostart(AUTOSTART_KEY, &registered);
     UINT autostart_flags = MF_STRING | (registered ? MF_CHECKED : 0);
+    const WCHAR *autostart_label = L"Windowsログオン時の自動起動を登録";
     if (autostart_status != ERROR_SUCCESS) {
         autostart_flags |= MF_GRAYED;
+        autostart_label = L"自動起動（状態の取得に失敗）";
     }
-    AppendMenuW(menu, autostart_flags, CMD_AUTOSTART,
-                autostart_status == ERROR_SUCCESS ? L"Windowsログオン時の自動起動を登録"
-                                                   : L"自動起動（状態の取得に失敗）");
+    AppendMenuW(menu, autostart_flags, CMD_AUTOSTART, autostart_label);
     AppendMenuW(menu, MF_STRING, CMD_ABOUT, L"SaverCorner について");
     AppendMenuW(menu, MF_STRING, CMD_EXIT, L"終了");
     POINT point;
@@ -1257,8 +1257,7 @@ static BOOL test_autostart_command(void) {
     WCHAR long_path[MAX_PATH + 1];
     wmemset(long_path, L'x', MAX_PATH);
     long_path[MAX_PATH] = L'\0';
-    if (format_autostart_command(long_path, command) ||
-        !format_autostart_command(path, command)) {
+    if (format_autostart_command(long_path, command) || !format_autostart_command(path, command)) {
         return FALSE;
     }
     return TRUE;
@@ -1293,8 +1292,7 @@ static BOOL test_autostart_registry(void) {
     DWORD bytes = sizeof(stored);
     result = RegQueryValueExW(key, APP_NAME, NULL, &type, (BYTE *)stored, &bytes);
     ok = ok && result == ERROR_SUCCESS && type == REG_SZ &&
-         bytes == (wcslen(command) + 1) * sizeof(WCHAR) &&
-         memcmp(command, stored, bytes) == 0;
+         bytes == (wcslen(command) + 1) * sizeof(WCHAR) && memcmp(command, stored, bytes) == 0;
     ok = change_autostart(key_path, NULL) == ERROR_SUCCESS && ok;
     ok = query_autostart(key_path, &registered) == ERROR_SUCCESS && !registered && ok;
     ok = change_autostart(key_path, NULL) == ERROR_SUCCESS && ok;
