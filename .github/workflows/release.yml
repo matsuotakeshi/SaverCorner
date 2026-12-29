@@ -1,0 +1,48 @@
+name: Windows x64 build and release
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+      - name: Build and self-test
+        shell: pwsh
+        run: |
+          .\build.ps1 -Toolchain (Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'ucrt64\bin')
+      - name: Package and publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION' }
+          if ((Get-Item .\SaverCorner.exe).VersionInfo.FileVersion -ne $version) { throw 'Executable version mismatch' }
+          $tag = "v$version"
+          $zip = "SaverCorner-$tag-Windows-x64.zip"
+          Compress-Archive -LiteralPath .\SaverCorner.exe, .\README.md, .\README.ja.md -DestinationPath $zip
+          $existing = & gh release list --limit 100 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list releases' }
+          if ($existing -contains $tag) { Write-Host "Release $tag already exists; not replacing it."; exit 0 }
+          & gh release create $tag $zip --target $env:GITHUB_SHA --title "SaverCorner $tag" --notes-file RELEASE_NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

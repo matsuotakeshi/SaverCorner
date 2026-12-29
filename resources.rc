@@ -1,0 +1,32 @@
+#include <windows.h>
+#include "resource.h"
+
+IDI_SAVERCORNER ICON "generated/saver_corner.ico"
+IDI_SAVERCORNER_ACTIVE ICON "generated/saver_corner_active.ico"
+
+1 VERSIONINFO
+ FILEVERSION 0,1,2,0
+ PRODUCTVERSION 0,1,2,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "SaverCorner"
+            VALUE "FileVersion", "0.1.2"
+            VALUE "InternalName", "SaverCorner"
+            VALUE "OriginalFilename", "SaverCorner.exe"
+            VALUE "ProductName", "SaverCorner"
+            VALUE "ProductVersion", "0.1.2"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

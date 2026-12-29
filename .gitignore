@@ -1,0 +1,5 @@
+generated/
+SaverCorner.exe
+*.o
+*.zip
+*.tmp
