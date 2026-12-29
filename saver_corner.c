@@ -18,11 +18,13 @@
 #include <wtsapi32.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <wchar.h>
 #include "resource.h"
 
 #define APP_NAME L"SaverCorner"
 #define APP_VERSION L"0.1.5"
+#define AUTOSTART_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define WINDOW_CLASS L"SaverCorner.Controller.01"
 #define WM_TRAY (WM_APP + 1)
 #define TIMER_POLL 1
@@ -46,7 +48,8 @@ enum command {
     CMD_START_BASE = 210,
     CMD_DWELL_BASE = 220,
     CMD_HOTKEY_BASE = 230,
-    CMD_MONITORS = 240
+    CMD_MONITORS = 240,
+    CMD_AUTOSTART
 };
 
 struct settings {
@@ -215,6 +218,95 @@ static void save_settings(void) {
     save_value(L"hotkey", (unsigned)app.config.hotkey);
     save_value(L"all_monitors", (unsigned)app.config.all_monitors);
     save_value(L"enabled", (unsigned)app.config.enabled);
+}
+
+/**
+ * @brief Read registration presence, not Windows' Startup apps enabled state.
+ * @param[in] key_path HKCU subkey; tests supply an isolated non-Run subkey.
+ * @param[out] registered Valid only when ERROR_SUCCESS is returned.
+ */
+static LSTATUS query_autostart(const WCHAR *key_path, BOOL *registered) {
+    *registered = FALSE;
+    HKEY key;
+    LSTATUS result = RegOpenKeyExW(HKEY_CURRENT_USER, key_path, 0, KEY_QUERY_VALUE, &key);
+    if (result == ERROR_FILE_NOT_FOUND) {
+        return ERROR_SUCCESS;
+    }
+    if (result != ERROR_SUCCESS) {
+        return result;
+    }
+    result = RegQueryValueExW(key, APP_NAME, NULL, NULL, NULL, NULL);
+    RegCloseKey(key);
+    if (result == ERROR_FILE_NOT_FOUND) {
+        return ERROR_SUCCESS;
+    }
+    if (result == ERROR_SUCCESS) {
+        *registered = TRUE;
+    }
+    return result;
+}
+
+/**
+ * @brief Write the named registration or remove only that value if command is NULL.
+ * @param[in] key_path HKCU subkey; tests never use the actual Run key.
+ * @param[in] command Quoted absolute command line or NULL to unregister.
+ */
+static LSTATUS change_autostart(const WCHAR *key_path, const WCHAR *command) {
+    HKEY key;
+    LSTATUS result;
+    if (command) {
+        result = RegCreateKeyExW(HKEY_CURRENT_USER, key_path, 0, NULL,
+                                 REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL, &key, NULL);
+    } else {
+        result = RegOpenKeyExW(HKEY_CURRENT_USER, key_path, 0, KEY_SET_VALUE, &key);
+        if (result == ERROR_FILE_NOT_FOUND) {
+            return ERROR_SUCCESS;
+        }
+    }
+    if (result != ERROR_SUCCESS) {
+        return result;
+    }
+    if (command) {
+        DWORD bytes = (DWORD)((wcslen(command) + 1) * sizeof(WCHAR));
+        result = RegSetValueExW(key, APP_NAME, 0, REG_SZ, (const BYTE *)command, bytes);
+    } else {
+        result = RegDeleteValueW(key, APP_NAME);
+        if (result == ERROR_FILE_NOT_FOUND) {
+            result = ERROR_SUCCESS;
+        }
+    }
+    RegCloseKey(key);
+    return result;
+}
+
+/* Windows Run entries are limited to 260 command-line characters. */
+static BOOL format_autostart_command(const WCHAR *path, WCHAR command[MAX_PATH + 1]) {
+    const WCHAR suffix[] = L"\" --autostart";
+    if (!path[0] || wcschr(path, L'"') || wcslen(path) + wcslen(suffix) + 1 > MAX_PATH) {
+        return FALSE;
+    }
+    return swprintf(command, MAX_PATH + 1, L"\"%ls%ls", path, suffix) > 0;
+}
+
+static LSTATUS toggle_autostart(void) {
+    BOOL registered;
+    LSTATUS result = query_autostart(AUTOSTART_KEY, &registered);
+    if (result != ERROR_SUCCESS) {
+        return result;
+    }
+    if (registered) {
+        return change_autostart(AUTOSTART_KEY, NULL);
+    }
+    WCHAR path[MAX_PATH];
+    WCHAR command[MAX_PATH + 1];
+    DWORD length = GetModuleFileNameW(NULL, path, MAX_PATH);
+    if (!length) {
+        return GetLastError();
+    }
+    if (length >= MAX_PATH || !format_autostart_command(path, command)) {
+        return ERROR_FILENAME_EXCED_RANGE;
+    }
+    return change_autostart(AUTOSTART_KEY, command);
 }
 
 /* Avoid overriding administrator-enforced screen saver settings. */
@@ -895,6 +987,15 @@ static void show_menu(void) {
     AppendMenuW(menu, MF_STRING | (app.config.all_monitors ? MF_CHECKED : 0), CMD_MONITORS,
                 L"すべてのモニターを対象にする");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    BOOL registered;
+    LSTATUS autostart_status = query_autostart(AUTOSTART_KEY, &registered);
+    UINT autostart_flags = MF_STRING | (registered ? MF_CHECKED : 0);
+    if (autostart_status != ERROR_SUCCESS) {
+        autostart_flags |= MF_GRAYED;
+    }
+    AppendMenuW(menu, autostart_flags, CMD_AUTOSTART,
+                autostart_status == ERROR_SUCCESS ? L"Windowsログオン時の自動起動を登録"
+                                                   : L"自動起動（状態の取得に失敗）");
     AppendMenuW(menu, MF_STRING, CMD_ABOUT, L"SaverCorner について");
     AppendMenuW(menu, MF_STRING, CMD_EXIT, L"終了");
     POINT point;
@@ -958,6 +1059,15 @@ static void handle_command(UINT command) {
     } else if (command >= CMD_HOTKEY_BASE && command <= CMD_HOTKEY_BASE + 2) {
         app.config.hotkey = (int)(command - CMD_HOTKEY_BASE);
         refresh_hotkey();
+    } else if (command == CMD_AUTOSTART) {
+        LSTATUS result = toggle_autostart();
+        if (result != ERROR_SUCCESS) {
+            WCHAR message[160];
+            swprintf(message, 160, L"自動起動の登録・解除に失敗しました。エラー: %ld",
+                     (long)result);
+            MessageBoxW(app.hwnd, message, APP_NAME, MB_OK | MB_ICONERROR);
+        }
+        return;
     } else if (command == CMD_ABOUT) {
         MessageBoxW(app.hwnd,
                     APP_NAME L" " APP_VERSION L"\nWindows 11 x64 / C + Win32 API\n\n"
@@ -1135,7 +1245,67 @@ static BOOL test_corner_start_handoff(enum test_start_mode mode) {
     return result;
 }
 
+static BOOL test_autostart_command(void) {
+    WCHAR command[MAX_PATH + 1];
+    const WCHAR *path = L"C:\\Program Files\\SaverCorner\\SaverCorner.exe";
+    if (!format_autostart_command(path, command) ||
+        wcscmp(command, L"\"C:\\Program Files\\SaverCorner\\SaverCorner.exe\" --autostart") ||
+        format_autostart_command(L"", command) ||
+        format_autostart_command(L"C:\\bad\"path.exe", command)) {
+        return FALSE;
+    }
+    WCHAR long_path[MAX_PATH + 1];
+    wmemset(long_path, L'x', MAX_PATH);
+    long_path[MAX_PATH] = L'\0';
+    if (format_autostart_command(long_path, command) ||
+        !format_autostart_command(path, command)) {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* Use a private volatile key, never the user's actual startup registration. */
+static BOOL test_autostart_registry(void) {
+    WCHAR command[MAX_PATH + 1];
+    if (!format_autostart_command(L"C:\\Program Files\\SaverCorner\\SaverCorner.exe", command)) {
+        return FALSE;
+    }
+    WCHAR key_path[100];
+    swprintf(key_path, 100, L"Software\\SaverCorner.AutostartTest.%lu.%llu",
+             (unsigned long)GetCurrentProcessId(), (unsigned long long)GetTickCount64());
+    HKEY key;
+    DWORD disposition;
+    LSTATUS result = RegCreateKeyExW(HKEY_CURRENT_USER, key_path, 0, NULL, REG_OPTION_VOLATILE,
+                                     KEY_QUERY_VALUE, NULL, &key, &disposition);
+    if (result != ERROR_SUCCESS) {
+        return FALSE;
+    }
+    if (disposition != REG_CREATED_NEW_KEY) {
+        RegCloseKey(key);
+        return FALSE;
+    }
+    BOOL registered;
+    BOOL ok = query_autostart(key_path, &registered) == ERROR_SUCCESS && !registered &&
+              change_autostart(key_path, command) == ERROR_SUCCESS &&
+              query_autostart(key_path, &registered) == ERROR_SUCCESS && registered;
+    WCHAR stored[MAX_PATH + 1];
+    DWORD type;
+    DWORD bytes = sizeof(stored);
+    result = RegQueryValueExW(key, APP_NAME, NULL, &type, (BYTE *)stored, &bytes);
+    ok = ok && result == ERROR_SUCCESS && type == REG_SZ &&
+         bytes == (wcslen(command) + 1) * sizeof(WCHAR) &&
+         memcmp(command, stored, bytes) == 0;
+    ok = change_autostart(key_path, NULL) == ERROR_SUCCESS && ok;
+    ok = query_autostart(key_path, &registered) == ERROR_SUCCESS && !registered && ok;
+    ok = change_autostart(key_path, NULL) == ERROR_SUCCESS && ok;
+    RegCloseKey(key);
+    return RegDeleteKeyW(HKEY_CURRENT_USER, key_path) == ERROR_SUCCESS && ok;
+}
+
 static int self_test(void) {
+    if (!test_autostart_command()) {
+        return 21;
+    }
     for (int policy = 0; policy <= 1; ++policy) {
         for (int known = 0; known <= 1; ++known) {
             for (int secure = 0; secure <= 1; ++secure) {
@@ -1238,6 +1408,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
         LocalFree(argv);
         return self_test();
     }
+    if (argc == 2 && wcscmp(argv[1], L"--self-test-autostart-registry") == 0) {
+        LocalFree(argv);
+        return test_autostart_registry() ? 0 : 22;
+    }
     if (argc == 2 && wcscmp(argv[1], L"--test-child") == 0) {
         LocalFree(argv);
         Sleep(1000);
@@ -1251,6 +1425,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
         return watchdog_main(parent, armed, ready);
     }
     app.diagnostic_enabled = argc == 2 && wcscmp(argv[1], L"--diagnostic") == 0;
+    const BOOL autostart = argc == 2 && wcscmp(argv[1], L"--autostart") == 0;
     LocalFree(argv);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE mutex = CreateMutexW(NULL, FALSE, L"Local\\SaverCorner.Controller.01");
@@ -1259,8 +1434,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
     }
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(mutex);
-        MessageBoxW(NULL, L"SaverCorner は既に起動しています。通知領域を確認してください。",
-                    APP_NAME, MB_ICONINFORMATION);
+        if (!autostart) {
+            MessageBoxW(NULL, L"SaverCorner は既に起動しています。通知領域を確認してください。",
+                        APP_NAME, MB_ICONINFORMATION);
+        }
         return 0;
     }
     load_settings();
