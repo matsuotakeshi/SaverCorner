@@ -25,21 +25,27 @@ function New-IconBitmap([int]$Size, [bool]$Suppressed) {
     $glass = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#183D58'))
     $accent = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml($(if ($Suppressed) { '#FFB74A' } else { '#43DFD0' })))
     $path = New-RoundedPath 8 8 240 240 46
-    $g.FillPath($base, $path); $path.Dispose()
+    $g.FillPath($base, $path)
+    $path.Dispose()
     $path = New-RoundedPath 36 47 184 132 18
-    $g.FillPath($frame, $path); $path.Dispose()
+    $g.FillPath($frame, $path)
+    $path.Dispose()
     $path = New-RoundedPath 49 60 158 106 8
-    $g.FillPath($glass, $path); $path.Dispose()
+    $g.FillPath($glass, $path)
+    $path.Dispose()
     # Screen stand and base.
     $g.FillRectangle($frame, 118, 179, 20, 22)
     $path = New-RoundedPath 82 199 92 13 6
-    $g.FillPath($frame, $path); $path.Dispose()
+    $g.FillPath($frame, $path)
+    $path.Dispose()
     if ($Suppressed) {
         # The pause bars distinguish the suppression state even at 16 pixels.
         $path = New-RoundedPath 96 83 24 62 7
-        $g.FillPath($accent, $path); $path.Dispose()
+        $g.FillPath($accent, $path)
+        $path.Dispose()
         $path = New-RoundedPath 136 83 24 62 7
-        $g.FillPath($accent, $path); $path.Dispose()
+        $g.FillPath($accent, $path)
+        $path.Dispose()
     } else {
         # Two opposing corner brackets signify the hot-corner controls.
         $g.FillRectangle($accent, 63, 74, 42, 13)
@@ -47,7 +53,11 @@ function New-IconBitmap([int]$Size, [bool]$Suppressed) {
         $g.FillRectangle($accent, 151, 140, 42, 13)
         $g.FillRectangle($accent, 180, 117, 13, 36)
     }
-    $base.Dispose(); $frame.Dispose(); $glass.Dispose(); $accent.Dispose(); $g.Dispose()
+    $base.Dispose()
+    $frame.Dispose()
+    $glass.Dispose()
+    $accent.Dispose()
+    $g.Dispose()
     return $bmp
 }
 
@@ -59,22 +69,33 @@ function Write-Icon([string]$Name, [bool]$Suppressed) {
         $memory = [System.IO.MemoryStream]::new()
         $bmp.Save($memory, [System.Drawing.Imaging.ImageFormat]::Png)
         $images.Add($memory.ToArray())
-        if ($s -eq 256) { $bmp.Save((Join-Path $outDir "$Name.png"), [System.Drawing.Imaging.ImageFormat]::Png) }
-        $memory.Dispose(); $bmp.Dispose()
+        if ($s -eq 256) {
+            $bmp.Save((Join-Path $outDir "$Name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+        }
+        $memory.Dispose()
+        $bmp.Dispose()
     }
     $stream = [System.IO.File]::Create((Join-Path $outDir "$Name.ico"))
     $writer = [System.IO.BinaryWriter]::new($stream)
-    $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$sizes.Count)
+    $writer.Write([uint16]0)
+    $writer.Write([uint16]1)
+    $writer.Write([uint16]$sizes.Count)
     $offset = 6 + 16 * $sizes.Count
     for ($i = 0; $i -lt $sizes.Count; $i++) {
         $dim = if ($sizes[$i] -eq 256) { 0 } else { $sizes[$i] }
-        $writer.Write([byte]$dim); $writer.Write([byte]$dim)
-        $writer.Write([byte]0); $writer.Write([byte]0)
-        $writer.Write([uint16]1); $writer.Write([uint16]32)
-        $writer.Write([uint32]$images[$i].Length); $writer.Write([uint32]$offset)
+        $writer.Write([byte]$dim)
+        $writer.Write([byte]$dim)
+        $writer.Write([byte]0)
+        $writer.Write([byte]0)
+        $writer.Write([uint16]1)
+        $writer.Write([uint16]32)
+        $writer.Write([uint32]$images[$i].Length)
+        $writer.Write([uint32]$offset)
         $offset += $images[$i].Length
     }
-    foreach ($png in $images) { $writer.Write($png) }
+    foreach ($png in $images) {
+        $writer.Write($png)
+    }
     $writer.Dispose()
 }
 

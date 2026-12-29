@@ -30,3 +30,5 @@ Windows with PowerShell and MSYS2 UCRT64 GCC/binutils:
 ```
 
 The build generates the icon resources, builds the native Windows x64 executable, and runs the self-test. Use `-Toolchain` if MSYS2 is installed in a different directory. See [README.ja.md](README.ja.md) for full details.
+
+Developers should follow the [coding style](CODING_STYLE.md), adapted from Liner Notes BBS, and run `.\format.ps1 -Check` before committing C changes.

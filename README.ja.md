@@ -41,6 +41,8 @@ Windows 3.1 時代のスクリーンセーバー・ホットコーナー操作�
 
 MSYS2 UCRT64 の x86_64 GCC（MinGW-w64）および binutils（windres）を用います。PowerShell から `powershell -ExecutionPolicy Bypass -File .\build.ps1` を実行します。必要に応じて `-Toolchain` を指定してください。ビルド時に `make-icons.ps1` が専用アイコンを生成し、EXEのリソースに組み込みます。Windows に同梱される UCRT と Win32 システム DLL を使用します。追加ランタイムのインストールは原則不要です。
 
+開発時は Liner Notes BBS の規約に合わせた [コーディング規約](CODING_STYLE.md) を参照してください。`format.ps1 -Check` は読み取り専用の書式検査、`format.ps1` は明示的な整形を行います。
+
 ## 検証
 
 自動テストでは負の座標を含むコーナー境界、無効な設定の修正、同一コーナーの競合解消、監視プロセスの起動・準備確認、設定済み `.scr` パスの検証、及び実際の Job Object 配下のテストプロセスの生存・終了検出を行います。一般の Windows 設定を変更しません。
