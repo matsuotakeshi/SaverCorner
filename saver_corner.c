@@ -23,7 +23,7 @@
 #include "resource.h"
 
 #define APP_NAME L"SaverCorner"
-#define APP_VERSION L"0.1.5"
+#define APP_VERSION L"0.1.6"
 #define AUTOSTART_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define WINDOW_CLASS L"SaverCorner.Controller.01"
 #define WM_TRAY (WM_APP + 1)
