@@ -32,3 +32,10 @@ jobs:
         shell: pwsh
         run: |
           .\build.ps1 -Toolchain (Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'ucrt64\bin')
+      - name: Upload test executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: SaverCorner-Windows-x64-test-${{ github.sha }}
+          path: SaverCorner.exe
+          if-no-files-found: error
+          retention-days: 7

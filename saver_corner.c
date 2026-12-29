@@ -64,6 +64,7 @@ struct app {
     HANDLE saver_job; /* All processes of our explicitly started saver. */
     struct settings config;
     WCHAR settings_path[MAX_PATH];
+    BOOL diagnostic_enabled;
     BOOL owns_suppression;
     BOOL manual_suppression;
     BOOL locked;
@@ -169,6 +170,32 @@ static void load_settings(void) {
         GetPrivateProfileIntW(L"settings", L"all_monitors", 1, app.settings_path) != 0;
     app.config.enabled = GetPrivateProfileIntW(L"settings", L"enabled", 1, app.settings_path) != 0;
     normalize_settings(&app.config);
+}
+
+/* Record only launch decisions, not key presses, window titles or saver paths. */
+static void log_start_diagnostic(const char *event, BOOL first, BOOL second, BOOL third,
+                                 DWORD error) {
+    if (!app.diagnostic_enabled || !app.settings_path[0]) {
+        return;
+    }
+    WCHAR path[MAX_PATH];
+    wcscpy(path, app.settings_path);
+    WCHAR *name = wcsrchr(path, L'\\');
+    if (!name || (size_t)(name - path) + wcslen(L"\\start-diagnostic.log") >= MAX_PATH) {
+        return;
+    }
+    wcscpy(name + 1, L"start-diagnostic.log");
+    FILE *file = _wfopen(path, L"a");
+    if (!file) {
+        return;
+    }
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    fprintf(file, "%04u-%02u-%02u %02u:%02u:%02u %s %d %d %d error=%lu\n", (unsigned)now.wYear,
+            (unsigned)now.wMonth, (unsigned)now.wDay, (unsigned)now.wHour, (unsigned)now.wMinute,
+            (unsigned)now.wSecond, event, (int)first, (int)second, (int)third,
+            (unsigned long)error);
+    fclose(file);
 }
 
 static void save_value(const WCHAR *key, unsigned value) {
@@ -373,11 +400,12 @@ static void close_saver_job(void) {
  * @param[in] executable_path Absolute, NUL-terminated executable path.
  * @param[in] argument NUL-terminated argument text, controlled by this application.
  * @param[out] out_job Receives ownership of the job handle only on success.
+ * @param[in] transfer_foreground Request the standard, non-forced foreground handoff.
  * @return TRUE if creation, job assignment and thread resumption succeed.
  * @note The caller closes the job handle to terminate remaining managed processes.
  */
 static BOOL launch_managed_process(const WCHAR *executable_path, const WCHAR *argument,
-                                   HANDLE *out_job) {
+                                   HANDLE *out_job, BOOL transfer_foreground) {
     WCHAR command[2 * MAX_PATH];
     WCHAR working_directory[MAX_PATH];
     if (wcslen(executable_path) >= MAX_PATH ||
@@ -411,8 +439,18 @@ static BOOL launch_managed_process(const WCHAR *executable_path, const WCHAR *ar
         CloseHandle(job);
         return FALSE;
     }
-    BOOL ok = AssignProcessToJobObject(job, process_info.hProcess) &&
-              ResumeThread(process_info.hThread) != (DWORD)-1;
+    BOOL ok = AssignProcessToJobObject(job, process_info.hProcess);
+    if (ok && transfer_foreground) {
+        /* A permitted foreground process may explicitly hand off to its child.
+           Respect Windows' refusal; never alter foreground-lock settings. */
+        BOOL granted = AllowSetForegroundWindow(process_info.dwProcessId);
+        DWORD error = granted ? ERROR_SUCCESS : GetLastError();
+        log_start_diagnostic("foreground-grant granted unused unused", granted, FALSE, FALSE,
+                             error);
+    }
+    if (ok) {
+        ok = ResumeThread(process_info.hThread) != (DWORD)-1;
+    }
     if (!ok) {
         TerminateProcess(process_info.hProcess, 1);
         WaitForSingleObject(process_info.hProcess, PROCESS_TERMINATION_WAIT_MS);
@@ -585,6 +623,10 @@ static void refresh_hotkey(void) {
     }
 }
 
+static BOOL requires_system_launch(BOOL policy, BOOL secure_known, BOOL secure) {
+    return policy || !secure_known || secure;
+}
+
 /**
  * @brief Request a screen saver start while preventing overlapping requests.
  * @note Secure or administrator-managed savers use the system command. Other
@@ -605,8 +647,12 @@ static void start_saver(void) {
     app.block_suppress = TRUE;
     /* A password-protected or policy-managed saver must run through Windows.
        Direct /s launch would not preserve the Windows secure-saver semantics. */
-    if (enforced_policy() || !SystemParametersInfoW(SPI_GETSCREENSAVESECURE, 0, &secure, 0) ||
-        secure) {
+    BOOL policy = enforced_policy();
+    BOOL secure_known = !policy && SystemParametersInfoW(SPI_GETSCREENSAVESECURE, 0, &secure, 0);
+    DWORD secure_error = !policy && !secure_known ? GetLastError() : ERROR_SUCCESS;
+    log_start_diagnostic("route policy secure-known secure", policy, secure_known, secure,
+                         secure_error);
+    if (requires_system_launch(policy, secure_known, secure)) {
         if (!restore_saver() || !get_saver_active(&active) || !active) {
             tray_notice(L"Windowsの設定でスクリーンセーバーを有効にしてください。");
             return;
@@ -614,6 +660,7 @@ static void start_saver(void) {
         app.system_start_pending = TRUE;
         app.system_start_seen = FALSE;
         app.system_start_time = GetTickCount64();
+        log_start_diagnostic("system-launch unused unused unused", FALSE, FALSE, FALSE, 0);
         DefWindowProcW(app.hwnd, WM_SYSCOMMAND, SC_SCREENSAVE, 0);
         return;
     }
@@ -638,7 +685,8 @@ static void start_saver(void) {
         restore_saver();
         return;
     }
-    if (!launch_managed_process(path, L"/s", &app.saver_job)) {
+    log_start_diagnostic("managed-launch unused unused unused", FALSE, FALSE, FALSE, 0);
+    if (!launch_managed_process(path, L"/s", &app.saver_job, TRUE)) {
         restore_saver();
         tray_notice(L"スクリーンセーバーの起動またはプロセス監視の確立に失敗しました。");
         return;
@@ -1064,6 +1112,16 @@ static BOOL test_corner_start_handoff(enum test_start_mode mode) {
 }
 
 static int self_test(void) {
+    for (int policy = 0; policy <= 1; ++policy) {
+        for (int known = 0; known <= 1; ++known) {
+            for (int secure = 0; secure <= 1; ++secure) {
+                BOOL direct = !policy && known && !secure;
+                if (requires_system_launch(policy, known, secure) == direct) {
+                    return 20;
+                }
+            }
+        }
+    }
     RECT bounds = {-1920, -200, 0, 880};
     if (!point_in_corner((POINT){-1920, -200}, bounds, CORNER_TL)) {
         return 1;
@@ -1113,7 +1171,7 @@ static int self_test(void) {
     WCHAR executable_path[MAX_PATH];
     DWORD length = GetModuleFileNameW(NULL, executable_path, MAX_PATH);
     if (!length || length >= MAX_PATH ||
-        !launch_managed_process(executable_path, L"--test-child", &app.saver_job)) {
+        !launch_managed_process(executable_path, L"--test-child", &app.saver_job, FALSE)) {
         return 13;
     }
     BOOL running = FALSE;
@@ -1168,6 +1226,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command_line, 
         LocalFree(argv);
         return watchdog_main(parent, armed, ready);
     }
+    app.diagnostic_enabled = argc == 2 && wcscmp(argv[1], L"--diagnostic") == 0;
     LocalFree(argv);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE mutex = CreateMutexW(NULL, FALSE, L"Local\\SaverCorner.Controller.01");
