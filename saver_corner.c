@@ -241,14 +241,14 @@ static void save_settings(void) {
 
 /* Avoid overriding administrator-enforced screen saver settings. */
 static BOOL enforced_policy(void) {
+    static const WCHAR policy_path[] =
+        L"Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop";
     static const WCHAR *const values[] = {L"ScreenSaveActive", L"ScreenSaverIsSecure",
                                           L"ScreenSaveTimeOut", L"SCRNSAVE.EXE"};
     const HKEY roots[] = {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); ++i) {
         HKEY key;
-        LSTATUS result =
-            RegOpenKeyExW(roots[i], L"Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop",
-                          0, KEY_QUERY_VALUE, &key);
+        LSTATUS result = RegOpenKeyExW(roots[i], policy_path, 0, KEY_QUERY_VALUE, &key);
         if (result == ERROR_FILE_NOT_FOUND || result == ERROR_PATH_NOT_FOUND) {
             continue;
         }
