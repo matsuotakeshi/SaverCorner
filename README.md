@@ -29,6 +29,7 @@ Foundation application preparation is in progress; see
 
 - Configurable hot corners to inhibit or start the configured screen saver.
 - Configurable global hotkey and tray menu.
+- Optional per-user Windows logon startup registration from the tray menu (v0.1.6 and later).
 - Multi-monitor support.
 - Prevents duplicate automatic launches during directly managed screen saver sessions; restores automatic activation afterward.
 - Foreground-permission handoff for directly managed screen savers, with optional `--diagnostic` launch logging.
@@ -38,13 +39,16 @@ Foundation application preparation is in progress; see
 
 Default: top-left corner inhibits, one second in the top-right corner starts, and Ctrl+Alt+F12 starts immediately. Configure these from the tray menu. See the [Japanese manual](README.ja.md) for configuration, security behavior and limitations.
 
+To register or unregister automatic launch at Windows logon, toggle the startup registration item in the tray menu. Registration is opt-in, uses the current executable's absolute path, and requires no administrator privileges. The check mark indicates registration, not the separate Windows Startup apps enabled state. Remove any old manual startup shortcut to avoid duplicate launches; if you move the EXE, unregister and register again.
+
 ## Uninstall / アンインストール
 
-1. Exit SaverCorner from its tray menu. Wait for its managed saver and watchdog
+1. Disable its Windows logon startup registration in the tray menu, if registered.
+2. Exit SaverCorner from its tray menu. Wait for its managed saver and watchdog
    processes to exit and confirm Windows' screen saver settings have returned.
-2. Remove any SaverCorner shortcut you placed in `shell:startup`.
-3. Delete the extracted SaverCorner files.
-4. Optionally remove `%LOCALAPPDATA%\SaverCorner` to delete local preferences
+3. Remove any SaverCorner shortcut you placed in `shell:startup`.
+4. Delete the extracted SaverCorner files.
+5. Optionally remove `%LOCALAPPDATA%\SaverCorner` to delete local preferences
    and diagnostic logs. Do not delete other applications' data.
 
 See the [Japanese manual](README.ja.md) for full details.
@@ -58,6 +62,6 @@ Windows with PowerShell and MSYS2 UCRT64 GCC/binutils:
 .\build.ps1
 ```
 
-The build generates the icon resources, builds the native Windows x64 executable, and runs the self-test. Use `-Toolchain` if MSYS2 is installed in a different directory. See [README.ja.md](README.ja.md) for full details.
+The build generates the icon resources, builds the native Windows x64 executable, and runs the self-tests, including startup registration in an isolated volatile registry key. Use `-SkipRegistryTest` only when the test environment denies registry writes. Use `-Toolchain` if MSYS2 is installed in a different directory. See [README.ja.md](README.ja.md) for full details.
 
 Developers should follow the [coding style](CODING_STYLE.md), adapted from Liner Notes BBS, and run `.\format.ps1 -Check` before committing C changes.

@@ -1,33 +1,21 @@
-# SaverCorner v0.1.5
+# SaverCorner v0.1.6
 
-This release adopts the BSD 2-Clause license and prepares the project for an
-application to SignPath Foundation.
+Adds optional Windows logon startup registration.
 
-- Refuses suppression if screen saver password protection or an administrator
-  policy is enabled, or protection cannot be verified. Rechecks protection
-  while suppression is active and attempts to restore the original setting
-  when necessary.
-- Retains normal non-secure hot-corner operation, foreground handoff,
-  duplicate-launch prevention and the recovery watchdog.
-- No first-run confirmation dialog; warnings are available in the README,
-  manual, and user-opened About dialog.
-- Adds the license, privacy policy, signing policy and uninstall instructions.
-  The unsigned Windows x64 ZIP includes LICENSE and the relevant documentation.
+- Register or unregister SaverCorner from the tray menu; registration is off by default.
+- Uses the current user's Run registry key without administrator privileges, with the executable's quoted absolute path.
+- The check mark indicates registration. Windows Settings can independently disable startup apps.
+- Automatic duplicate launches exit silently; existing hot corners, global hotkey, screen saver suppression and recovery watchdog remain unchanged.
+- Adds automated command-line and isolated registry registration/removal tests. Updates the user manual, privacy policy and uninstall instructions.
 
-**Before use:** SaverCorner temporarily disables automatic activation of
-non-secure screen savers. The orange tray icon indicates suppression; exit
-normally to allow restoration. Use Windows+L when leaving your computer.
-See the [manual](https://github.com/matsuotakeshi/SaverCorner/blob/v0.1.5/README.ja.md)
-and [code signing policy](https://github.com/matsuotakeshi/SaverCorner/blob/v0.1.5/CODE_SIGNING.md).
+**Before use:** SaverCorner temporarily disables automatic activation of non-secure screen savers. It does not suppress password-protected, policy-managed or unverifiable configurations. The orange tray icon indicates suppression; exit normally to allow restoration and use Windows+L when leaving your computer. Binaries are unsigned.
 
 ## 日本語
 
-- BSD 2-Clause ライセンスを採用しました。
-- パスワード保護・管理者ポリシー・保護状態不明時の抑制を拒否し、抑制中の保護状態を再確認します。
-- 初回起動時の確認ダイアログは表示しません。
-- プライバシーポリシー、コード署名ポリシー、削除手順を整備しました。
+- トレイメニューから Windows ログオン時の自動起動を登録・解除できるようにしました（初期状態は未登録）。
+- 管理者権限不要。設定は現在のユーザーに限定されます。
+- チェックマークは登録状態を表示します。Windows のスタートアップ設定による無効化は尊重します。
+- 自動起動時の多重起動を防止します。既存のホットコーナー、ホットキー、抑制・復旧機能は維持しています。
+- 登録・解除の自動テスト、利用マニュアル、削除手順およびプライバシーポリシーを更新しました。
 
-**ご利用上の注意:** 非保護のスクリーンセーバーの自動起動を一時的に抑制します。
-オレンジ色のアイコンは抑制中を示します。離席時は Windows+L でロックしてください。
-
-SignPath Foundation は申請準備段階で、実行ファイルは未署名です。
+**ご利用上の注意:** 非保護のスクリーンセーバーの自動起動を一時的に抑制します。パスワード保護や管理者ポリシーのある場合、保護状態を確認できない場合は抑制しません。オレンジ色のアイコンは抑制中を示します。離席時は Windows+L でロックしてください。実行ファイルは未署名です。
