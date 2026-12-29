@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
 /**
  * @file saver_corner.c
  * @brief Win32 tray controller for screen saver activation and temporary inhibition.
@@ -218,18 +219,23 @@ static void save_settings(void) {
 
 /* Avoid overriding administrator-enforced screen saver settings. */
 static BOOL enforced_policy(void) {
+    static const WCHAR policy_path[] =
+        L"Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop";
     static const WCHAR *const values[] = {L"ScreenSaveActive", L"ScreenSaverIsSecure",
                                           L"ScreenSaveTimeOut", L"SCRNSAVE.EXE"};
     const HKEY roots[] = {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); ++i) {
         HKEY key;
-        if (RegOpenKeyExW(roots[i],
-                          L"Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop", 0,
-                          KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) {
+        LSTATUS result = RegOpenKeyExW(roots[i], policy_path, 0, KEY_QUERY_VALUE, &key);
+        if (result == ERROR_FILE_NOT_FOUND || result == ERROR_PATH_NOT_FOUND) {
             continue;
         }
+        if (result != ERROR_SUCCESS) {
+            return TRUE;
+        }
         for (size_t j = 0; j < sizeof(values) / sizeof(values[0]); ++j) {
-            if (RegQueryValueExW(key, values[j], NULL, NULL, NULL, NULL) == ERROR_SUCCESS) {
+            result = RegQueryValueExW(key, values[j], NULL, NULL, NULL, NULL);
+            if (result != ERROR_FILE_NOT_FOUND) {
                 RegCloseKey(key);
                 return TRUE;
             }
@@ -237,6 +243,18 @@ static BOOL enforced_policy(void) {
         RegCloseKey(key);
     }
     return FALSE;
+}
+
+/* Secure, policy-managed and unverified configurations must remain Windows-managed. */
+static BOOL requires_system_launch(BOOL policy, BOOL secure_known, BOOL secure) {
+    return policy || !secure_known || secure;
+}
+
+static BOOL suppression_blocked(void) {
+    BOOL policy = enforced_policy();
+    BOOL secure = TRUE;
+    BOOL secure_known = !policy && SystemParametersInfoW(SPI_GETSCREENSAVESECURE, 0, &secure, 0);
+    return requires_system_launch(policy, secure_known, secure);
 }
 
 static BOOL get_saver_active(BOOL *active) {
@@ -273,17 +291,20 @@ static BOOL restore_saver(void) {
  */
 static BOOL suppress_saver(void) {
     BOOL active = FALSE;
-    if (app.owns_suppression) {
-        return TRUE;
-    }
-    if (enforced_policy()) {
+    if (suppression_blocked()) {
         app.policy_blocked = TRUE;
+        app.manual_suppression = FALSE;
+        restore_saver();
         return FALSE;
     }
     if (!app.watchdog_event || !app.watchdog_process ||
         WaitForSingleObject(app.watchdog_process, 0) != WAIT_TIMEOUT) {
         app.suppress_error = TRUE;
+        restore_saver();
         return FALSE;
+    }
+    if (app.owns_suppression) {
+        return TRUE;
     }
     if (!get_saver_active(&active)) {
         app.suppress_error = TRUE;
@@ -563,7 +584,7 @@ static const WCHAR *status_text(void) {
         return L"スクリーンセーバー抑制中";
     }
     if (app.policy_blocked) {
-        return L"ポリシーにより抑制不可";
+        return L"保護設定・ポリシーにより抑制不可";
     }
     if (app.suppress_error) {
         return L"抑制できません（復旧機構・設定を確認）";
@@ -621,10 +642,6 @@ static void refresh_hotkey(void) {
             tray_notice(L"ホットキーを登録できません。他のアプリと競合している可能性があります。");
         }
     }
-}
-
-static BOOL requires_system_launch(BOOL policy, BOOL secure_known, BOOL secure) {
-    return policy || !secure_known || secure;
 }
 
 /**
@@ -697,14 +714,14 @@ static void start_saver(void) {
 static void apply_corner_suppression(BOOL suppress) {
     BOOL desired = !app.locked && !app.suspended &&
                    (app.manual_suppression || (suppress && !app.block_suppress));
-    if (desired) {
-        if (!app.owns_suppression && !app.policy_blocked && !app.suppress_error) {
-            suppress_saver();
-        }
+    if (desired && !app.policy_blocked && !app.suppress_error) {
+        suppress_saver();
     } else {
         restore_saver();
-        app.policy_blocked = FALSE;
-        app.suppress_error = FALSE;
+        if (!desired) {
+            app.policy_blocked = FALSE;
+            app.suppress_error = FALSE;
+        }
     }
 }
 
@@ -754,11 +771,12 @@ static void poll_corners(void) {
             /* Keep suppression independent of pointer movement during the
                managed saver session. */
             BOOL active = FALSE;
-            if ((app.owns_suppression &&
+            if (suppression_blocked() ||
+                (app.owns_suppression &&
                  (!app.watchdog_process ||
                   WaitForSingleObject(app.watchdog_process, 0) != WAIT_TIMEOUT)) ||
-                !get_saver_active(&active) || (active && enforced_policy()) ||
-                (active && !suppress_saver()) || (active && !set_saver_active(FALSE))) {
+                !get_saver_active(&active) || (active && !suppress_saver()) ||
+                (active && !set_saver_active(FALSE))) {
                 close_saver_job();
                 restore_saver();
                 tray_notice(L"自動起動抑制を維持できないため、強制起動を終了しました。");
@@ -909,6 +927,9 @@ static void handle_command(UINT command) {
         app.policy_blocked = FALSE;
         app.suppress_error = FALSE;
         poll_corners();
+        if (app.policy_blocked) {
+            tray_notice(L"保護設定・ポリシーによりスクリーンセーバーを抑制できません。");
+        }
     } else if (command == CMD_ENABLED) {
         app.config.enabled = !app.config.enabled;
         app.start_tracking = FALSE;
@@ -941,7 +962,10 @@ static void handle_command(UINT command) {
         MessageBoxW(app.hwnd,
                     APP_NAME L" " APP_VERSION L"\nWindows 11 x64 / C + Win32 API\n\n"
                              L"ホットコーナーとホットキーによるスクリーンセーバー制御。\n"
-                             L"抑制は一時的で、電源・スリープ設定は変更しません。\n"
+                             L"非保護のスクリーンセーバーの自動起動を一時的に抑制します。\n"
+                             L"保護設定・管理者ポリシーがある場合は抑制しません。\n"
+                             L"離席時は Windows+L でロックしてください。\n"
+                             L"電源・スリープ設定は変更しません。\n"
                              L"旧製品とは独立した新規実装です。",
                     APP_NAME, MB_OK | MB_ICONINFORMATION);
         return;

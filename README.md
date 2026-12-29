@@ -4,11 +4,26 @@ An independent Windows 11 x64 screen saver controller inspired by classic hot-co
 
 Windows 11 64bit 用のスクリーンセーバー制御ユーティリティです。C11 と Win32 API による独立実装です。
 
+> **Before use / ご利用上の注意:** The development version temporarily disables automatic activation of non-secure screen savers. Password-protected, policy-managed or unverifiable configurations are not suppressed. The orange tray icon indicates suppression. Exit normally to allow restoration; use Windows+L when leaving your computer.
+>
+> 開発版は非保護のスクリーンセーバーの自動起動を一時的に抑制します。パスワード保護・管理者ポリシーがある場合や保護状態を確認できない場合は抑制しません。オレンジ色のアイコンは抑制中を示します。離席時は Windows+L でロックしてください。
+
 ## Download / ダウンロード
 
 Download the Windows x64 ZIP from [Releases](https://github.com/matsuotakeshi/SaverCorner/releases), extract it, and run `SaverCorner.exe`.
 
 [リリースページ](https://github.com/matsuotakeshi/SaverCorner/releases) から Windows x64 ZIP をダウンロードし、展開して `SaverCorner.exe` を起動してください。
+
+## License / ライセンス
+
+SaverCorner source and original project assets are released under the
+[BSD 2-Clause License](LICENSE) (`BSD-2-Clause`).
+
+## Code signing policy
+
+Binaries currently published on GitHub Releases are unsigned. SignPath
+Foundation application preparation is in progress; see
+[Code signing policy](CODE_SIGNING.md) and [Privacy policy](PRIVACY.md).
 
 ## Features
 
@@ -17,10 +32,23 @@ Download the Windows x64 ZIP from [Releases](https://github.com/matsuotakeshi/Sa
 - Multi-monitor support.
 - Prevents duplicate automatic launches during directly managed screen saver sessions; restores automatic activation afterward.
 - Foreground-permission handoff for directly managed screen savers, with optional `--diagnostic` launch logging.
-- Security-aware behavior for password-protected or policy-managed screen savers.
+- The development version refuses suppression of password-protected or policy-managed screen
+  savers, or when protection cannot be verified. Existing secure saver starts remain Windows-managed.
 - Recovery watchdog for temporary settings; two distinct tray icon states.
 
 Default: top-left corner inhibits, one second in the top-right corner starts, and Ctrl+Alt+F12 starts immediately. Configure these from the tray menu. See the [Japanese manual](README.ja.md) for configuration, security behavior and limitations.
+
+## Uninstall / アンインストール
+
+1. Exit SaverCorner from its tray menu. Wait for its managed saver and watchdog
+   processes to exit and confirm Windows' screen saver settings have returned.
+2. Remove any SaverCorner shortcut you placed in `shell:startup`.
+3. Delete the extracted SaverCorner files.
+4. Optionally remove `%LOCALAPPDATA%\SaverCorner` to delete local preferences
+   and diagnostic logs. Do not delete other applications' data.
+
+See the [Japanese manual](README.ja.md) for full details.
+Previously released ZIPs retain their original behavior.
 
 ## Build
 

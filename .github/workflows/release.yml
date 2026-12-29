@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +31,13 @@ jobs:
         shell: pwsh
         run: |
           .\build.ps1 -Toolchain (Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'ucrt64\bin')
+      - name: Upload unsigned release candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: SaverCorner-Windows-x64-unsigned-${{ github.sha }}
+          path: SaverCorner.exe
+          if-no-files-found: error
+          retention-days: 7
       - name: Package and publish release
         shell: pwsh
         env:
@@ -40,7 +48,9 @@ jobs:
           if ((Get-Item .\SaverCorner.exe).VersionInfo.FileVersion -ne $version) { throw 'Executable version mismatch' }
           $tag = "v$version"
           $zip = "SaverCorner-$tag-Windows-x64.zip"
-          Compress-Archive -LiteralPath .\SaverCorner.exe, .\README.md, .\README.ja.md -DestinationPath $zip
+          $packageFiles = @('.\SaverCorner.exe', '.\README.md', '.\README.ja.md',
+                            '.\LICENSE', '.\PRIVACY.md', '.\CODE_SIGNING.md')
+          Compress-Archive -LiteralPath $packageFiles -DestinationPath $zip
           $existing = & gh release list --limit 100 --json tagName --jq '.[].tagName'
           if ($LASTEXITCODE -ne 0) { throw 'Could not list releases' }
           if ($existing -contains $tag) { Write-Host "Release $tag already exists; not replacing it."; exit 0 }
