@@ -523,9 +523,9 @@ enum managed_launch_result {
  * @return Started, failed, or foreground denied with the suspended child confirmed terminated.
  * @note The caller closes the job handle to terminate remaining managed processes.
  */
-static enum managed_launch_result launch_managed_process(
-    const WCHAR *executable_path, const WCHAR *argument, HANDLE *out_job,
-    BOOL(WINAPI *grant_foreground)(DWORD)) {
+static enum managed_launch_result launch_managed_process(const WCHAR *executable_path,
+                                                         const WCHAR *argument, HANDLE *out_job,
+                                                         BOOL(WINAPI *grant_foreground)(DWORD)) {
     WCHAR command[2 * MAX_PATH];
     WCHAR working_directory[MAX_PATH];
     if (wcslen(executable_path) >= MAX_PATH ||
