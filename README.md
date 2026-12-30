@@ -33,6 +33,7 @@ Foundation application preparation is in progress; see
 - Multi-monitor support.
 - Prevents duplicate automatic launches during directly managed screen saver sessions; restores automatic activation afterward.
 - Foreground-permission handoff for directly managed screen savers, with optional `--diagnostic` launch logging.
+- Since v0.1.7, if Windows denies the foreground handoff, SaverCorner cancels the suspended direct-start process, restores automatic activation, and requests a Windows-managed start instead. It does not bypass Windows security restrictions or guarantee keyboard access for every screen saver.
 - Version 0.1.5 and later refuse suppression of password-protected or policy-managed screen
   savers, or when protection cannot be verified. Existing secure saver starts remain Windows-managed.
 - Recovery watchdog for temporary settings; two distinct tray icon states.

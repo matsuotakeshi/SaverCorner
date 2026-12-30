@@ -23,7 +23,7 @@
 #include "resource.h"
 
 #define APP_NAME L"SaverCorner"
-#define APP_VERSION L"0.1.6"
+#define APP_VERSION L"0.1.7"
 #define AUTOSTART_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define WINDOW_CLASS L"SaverCorner.Controller.01"
 #define WM_TRAY (WM_APP + 1)
@@ -508,22 +508,29 @@ static void close_saver_job(void) {
     app.saver_job = NULL;
 }
 
+enum managed_launch_result {
+    MANAGED_LAUNCH_FAILED,
+    MANAGED_LAUNCH_STARTED,
+    MANAGED_LAUNCH_FOREGROUND_DENIED
+};
+
 /**
  * @brief Start an executable suspended, assign it to a job object, and resume it.
  * @param[in] executable_path Absolute, NUL-terminated executable path.
  * @param[in] argument NUL-terminated argument text, controlled by this application.
  * @param[out] out_job Receives ownership of the job handle only on success.
- * @param[in] transfer_foreground Request the standard, non-forced foreground handoff.
- * @return TRUE if creation, job assignment and thread resumption succeed.
+ * @param[in] grant_foreground Optional foreground grant API (NULL skips the handoff in tests).
+ * @return Started, failed, or foreground denied with the suspended child confirmed terminated.
  * @note The caller closes the job handle to terminate remaining managed processes.
  */
-static BOOL launch_managed_process(const WCHAR *executable_path, const WCHAR *argument,
-                                   HANDLE *out_job, BOOL transfer_foreground) {
+static enum managed_launch_result launch_managed_process(
+    const WCHAR *executable_path, const WCHAR *argument, HANDLE *out_job,
+    BOOL(WINAPI *grant_foreground)(DWORD)) {
     WCHAR command[2 * MAX_PATH];
     WCHAR working_directory[MAX_PATH];
     if (wcslen(executable_path) >= MAX_PATH ||
         wcslen(executable_path) + wcslen(argument) + 4 >= 2 * MAX_PATH) {
-        return FALSE;
+        return MANAGED_LAUNCH_FAILED;
     }
     wcscpy(working_directory, executable_path);
     WCHAR *separator = wcsrchr(working_directory, L'\\');
@@ -532,14 +539,14 @@ static BOOL launch_managed_process(const WCHAR *executable_path, const WCHAR *ar
         separator = slash;
     }
     if (!separator) {
-        return FALSE;
+        return MANAGED_LAUNCH_FAILED;
     }
     separator[1] = L'\0';
     swprintf(command, sizeof(command) / sizeof(command[0]), L"\"%ls\" %ls", executable_path,
              argument);
     HANDLE job = CreateJobObjectW(NULL, NULL);
     if (!job) {
-        return FALSE;
+        return MANAGED_LAUNCH_FAILED;
     }
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -550,30 +557,46 @@ static BOOL launch_managed_process(const WCHAR *executable_path, const WCHAR *ar
         !CreateProcessW(executable_path, command, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL,
                         working_directory, &startup_info, &process_info)) {
         CloseHandle(job);
-        return FALSE;
+        return MANAGED_LAUNCH_FAILED;
     }
-    BOOL ok = AssignProcessToJobObject(job, process_info.hProcess);
-    if (ok && transfer_foreground) {
+    enum managed_launch_result result = MANAGED_LAUNCH_FAILED;
+    if (AssignProcessToJobObject(job, process_info.hProcess)) {
+        result = MANAGED_LAUNCH_STARTED;
+    }
+    if (result == MANAGED_LAUNCH_STARTED && grant_foreground) {
         /* A permitted foreground process may explicitly hand off to its child.
            Respect Windows' refusal; never alter foreground-lock settings. */
-        BOOL granted = AllowSetForegroundWindow(process_info.dwProcessId);
+        BOOL granted = grant_foreground(process_info.dwProcessId);
         DWORD error = granted ? ERROR_SUCCESS : GetLastError();
         log_start_diagnostic("foreground-grant granted unused unused", granted, FALSE, FALSE,
                              error);
+        if (!granted) {
+            result = MANAGED_LAUNCH_FOREGROUND_DENIED;
+        }
     }
-    if (ok) {
-        ok = ResumeThread(process_info.hThread) != (DWORD)-1;
+    if (result == MANAGED_LAUNCH_STARTED && ResumeThread(process_info.hThread) == (DWORD)-1) {
+        result = MANAGED_LAUNCH_FAILED;
     }
-    if (!ok) {
+    if (result != MANAGED_LAUNCH_STARTED) {
         TerminateProcess(process_info.hProcess, 1);
-        WaitForSingleObject(process_info.hProcess, PROCESS_TERMINATION_WAIT_MS);
+        DWORD wait = WaitForSingleObject(process_info.hProcess, PROCESS_TERMINATION_WAIT_MS);
+        if (result == MANAGED_LAUNCH_FOREGROUND_DENIED) {
+            BOOL stopped = wait == WAIT_OBJECT_0;
+            DWORD stop_error = wait == WAIT_FAILED ? GetLastError() : ERROR_TIMEOUT;
+            log_start_diagnostic("foreground-fallback child-stopped unused unused", stopped, FALSE,
+                                 FALSE, stopped ? ERROR_SUCCESS : stop_error);
+            if (!stopped) {
+                /* Never request a second launch unless the first child is confirmed dead. */
+                result = MANAGED_LAUNCH_FAILED;
+            }
+        }
         CloseHandle(job);
     } else {
         *out_job = job;
     }
     CloseHandle(process_info.hThread);
     CloseHandle(process_info.hProcess);
-    return ok;
+    return result;
 }
 
 /**
@@ -736,12 +759,64 @@ static void refresh_hotkey(void) {
     }
 }
 
+enum system_start_action {
+    SYSTEM_START_REQUEST,
+    SYSTEM_START_ALREADY_RUNNING,
+    SYSTEM_START_UNKNOWN
+};
+
+static enum system_start_action system_start_action(BOOL fallback, BOOL known, BOOL running) {
+    if (known && running) {
+        return SYSTEM_START_ALREADY_RUNNING;
+    }
+    if (fallback && !known) {
+        return SYSTEM_START_UNKNOWN;
+    }
+    return SYSTEM_START_REQUEST;
+}
+
+/**
+ * @brief Restore automatic activation and request Windows-managed saver activation.
+ * @param[in] fallback TRUE when the suspended direct-start child was cancelled and reaped.
+ * @note Never re-enable a saver disabled by the user, or request a second start when
+ *       Windows already reports a running saver. Fallback also requires a known running state.
+ */
+static void start_system_saver(BOOL fallback) {
+    BOOL active = FALSE;
+    if (!restore_saver() || !get_saver_active(&active) || !active) {
+        log_start_diagnostic("system-start-blocked fallback unused unused", fallback, FALSE, FALSE,
+                             0);
+        tray_notice(L"Windowsの設定でスクリーンセーバーを有効にしてください。");
+        return;
+    }
+    BOOL running = FALSE;
+    BOOL known = SystemParametersInfoW(SPI_GETSCREENSAVERRUNNING, 0, &running, 0);
+    enum system_start_action action = system_start_action(fallback, known, running);
+    if (action == SYSTEM_START_UNKNOWN) {
+        log_start_diagnostic("system-start-unknown fallback unused unused", fallback, FALSE, FALSE,
+                             GetLastError());
+        tray_notice(L"実行中のスクリーンセーバーを確認できないため、起動を中止しました。");
+        return;
+    }
+    app.system_start_pending = TRUE;
+    app.system_start_seen = action == SYSTEM_START_ALREADY_RUNNING;
+    app.system_start_time = GetTickCount64();
+    if (app.system_start_seen) {
+        log_start_diagnostic("system-already-running fallback unused unused", fallback, FALSE,
+                             FALSE, 0);
+        return;
+    }
+    log_start_diagnostic("system-launch fallback unused unused", fallback, FALSE, FALSE, 0);
+    DefWindowProcW(app.hwnd, WM_SYSCOMMAND, SC_SCREENSAVE, 0);
+}
+
 /**
  * @brief Request a screen saver start while preventing overlapping requests.
+ * @param[in] source Constant diagnostic label identifying the start trigger.
  * @note Secure or administrator-managed savers use the system command. Other
  *       savers are directly managed only after automatic activation is inhibited.
  */
-static void start_saver(void) {
+static void start_saver(const char *source) {
     BOOL active = FALSE;
     BOOL running = FALSE;
     BOOL secure = TRUE;
@@ -752,6 +827,7 @@ static void start_saver(void) {
     if (running_known && running) {
         return;
     }
+    log_start_diagnostic(source, FALSE, FALSE, FALSE, 0);
     app.manual_suppression = FALSE;
     app.block_suppress = TRUE;
     /* A password-protected or policy-managed saver must run through Windows.
@@ -762,15 +838,7 @@ static void start_saver(void) {
     log_start_diagnostic("route policy secure-known secure", policy, secure_known, secure,
                          secure_error);
     if (requires_system_launch(policy, secure_known, secure)) {
-        if (!restore_saver() || !get_saver_active(&active) || !active) {
-            tray_notice(L"Windowsの設定でスクリーンセーバーを有効にしてください。");
-            return;
-        }
-        app.system_start_pending = TRUE;
-        app.system_start_seen = FALSE;
-        app.system_start_time = GetTickCount64();
-        log_start_diagnostic("system-launch unused unused unused", FALSE, FALSE, FALSE, 0);
-        DefWindowProcW(app.hwnd, WM_SYSCOMMAND, SC_SCREENSAVE, 0);
+        start_system_saver(FALSE);
         return;
     }
     WCHAR path[MAX_PATH];
@@ -795,12 +863,22 @@ static void start_saver(void) {
         return;
     }
     log_start_diagnostic("managed-launch unused unused unused", FALSE, FALSE, FALSE, 0);
-    if (!launch_managed_process(path, L"/s", &app.saver_job, TRUE)) {
+    enum managed_launch_result result =
+        launch_managed_process(path, L"/s", &app.saver_job, AllowSetForegroundWindow);
+    if (result == MANAGED_LAUNCH_FOREGROUND_DENIED) {
+        start_system_saver(TRUE);
+        return;
+    }
+    if (result != MANAGED_LAUNCH_STARTED) {
         restore_saver();
         tray_notice(L"スクリーンセーバーの起動またはプロセス監視の確立に失敗しました。");
         return;
     }
     tray_update(NIM_MODIFY);
+}
+
+static void start_saver_from_corner(void) {
+    start_saver("start-corner unused unused unused");
 }
 
 static void apply_corner_suppression(BOOL suppress) {
@@ -885,14 +963,24 @@ static void poll_corners(void) {
     }
     if (app.system_start_pending) {
         BOOL running = FALSE;
-        if (SystemParametersInfoW(SPI_GETSCREENSAVERRUNNING, 0, &running, 0) && running) {
+        BOOL known = SystemParametersInfoW(SPI_GETSCREENSAVERRUNNING, 0, &running, 0);
+        if (known && running) {
+            if (!app.system_start_seen) {
+                log_start_diagnostic("system-start-observed unused unused unused", FALSE, FALSE,
+                                     FALSE, 0);
+            }
             app.system_start_seen = TRUE;
+            return;
+        }
+        if (app.system_start_seen && !known) {
             return;
         }
         if (!app.system_start_seen &&
             GetTickCount64() - app.system_start_time < SYSTEM_START_WAIT_MS) {
             return;
         }
+        log_start_diagnostic("system-start-finished seen status-known unused",
+                             app.system_start_seen, known, FALSE, 0);
         app.system_start_pending = FALSE;
         app.start_latched = TRUE;
         app.start_tracking = FALSE;
@@ -914,7 +1002,7 @@ static void poll_corners(void) {
             start = point_in_corner(point, monitor_info.rcMonitor, app.config.start_corner);
         }
     }
-    if (!poll_idle_corners(suppress, start, GetTickCount64(), start_saver,
+    if (!poll_idle_corners(suppress, start, GetTickCount64(), start_saver_from_corner,
                            apply_corner_suppression)) {
         return;
     }
@@ -1013,7 +1101,7 @@ static void show_menu(void) {
 
 static void handle_command(UINT command) {
     if (command == CMD_START) {
-        start_saver();
+        start_saver("start-tray unused unused unused");
         return;
     }
     if (command == CMD_MANUAL) {
@@ -1103,7 +1191,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         return 0;
     case WM_HOTKEY:
         if (wparam == HOTKEY_ID) {
-            start_saver();
+            start_saver("start-hotkey unused unused unused");
         }
         return 0;
     case WM_TRAY:
@@ -1300,6 +1388,46 @@ static BOOL test_autostart_registry(void) {
     return RegDeleteKeyW(HKEY_CURRENT_USER, key_path) == ERROR_SUCCESS && ok;
 }
 
+static HANDLE test_foreground_child;
+
+static BOOL WINAPI test_deny_foreground(DWORD pid) {
+    test_foreground_child =
+        OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    SetLastError(ERROR_ACCESS_DENIED);
+    return FALSE;
+}
+
+static BOOL WINAPI test_grant_foreground(DWORD pid) {
+    return pid != 0;
+}
+
+/* The denied child must be terminated, not merely detached from its job. */
+static BOOL test_foreground_rejection(const WCHAR *executable_path) {
+    HANDLE job = NULL;
+    enum managed_launch_result result =
+        launch_managed_process(executable_path, L"--test-child", &job, test_deny_foreground);
+    DWORD exit_code = 0;
+    BOOL ok = result == MANAGED_LAUNCH_FOREGROUND_DENIED && !job && test_foreground_child &&
+              WaitForSingleObject(test_foreground_child, 0) == WAIT_OBJECT_0 &&
+              GetExitCodeProcess(test_foreground_child, &exit_code) && exit_code == 1;
+    if (test_foreground_child) {
+        CloseHandle(test_foreground_child);
+        test_foreground_child = NULL;
+    }
+    if (job) {
+        CloseHandle(job);
+    }
+    return ok;
+}
+
+static BOOL test_system_start_actions(void) {
+    return system_start_action(TRUE, TRUE, FALSE) == SYSTEM_START_REQUEST &&
+           system_start_action(TRUE, TRUE, TRUE) == SYSTEM_START_ALREADY_RUNNING &&
+           system_start_action(TRUE, FALSE, FALSE) == SYSTEM_START_UNKNOWN &&
+           system_start_action(FALSE, TRUE, TRUE) == SYSTEM_START_ALREADY_RUNNING &&
+           system_start_action(FALSE, FALSE, FALSE) == SYSTEM_START_REQUEST;
+}
+
 static int self_test(void) {
     if (!test_autostart_command()) {
         return 21;
@@ -1362,8 +1490,17 @@ static int self_test(void) {
     }
     WCHAR executable_path[MAX_PATH];
     DWORD length = GetModuleFileNameW(NULL, executable_path, MAX_PATH);
-    if (!length || length >= MAX_PATH ||
-        !launch_managed_process(executable_path, L"--test-child", &app.saver_job, FALSE)) {
+    if (!length || length >= MAX_PATH) {
+        return 13;
+    }
+    if (!test_foreground_rejection(executable_path) || app.saver_job) {
+        return 23;
+    }
+    if (!test_system_start_actions()) {
+        return 24;
+    }
+    if (launch_managed_process(executable_path, L"--test-child", &app.saver_job,
+                               test_grant_foreground) != MANAGED_LAUNCH_STARTED) {
         return 13;
     }
     BOOL running = FALSE;
